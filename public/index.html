@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+  <meta name="theme-color" content="#0b3b37">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="description" content="A cozy online Go Fish card game for friends.">
+  <title>Go Fish</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%230f4f49'/%3E%3Cpath fill='%23f0c66b' d='M9 32c8-11 25-14 36-3l9-8c2-1 3 0 3 2l-3 9 3 9c0 2-1 3-3 2l-9-8C34 46 17 43 9 32z'/%3E%3Ccircle cx='19' cy='30' r='2.4' fill='%230f4f49'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Playfair+Display:wght@500;600&family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="home">
+  <!-- Shared SVG symbols: suits and the fish emblem -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="suit-S" viewBox="0 0 100 100"><path fill="currentColor" d="M50 4C40 22 10 38 10 60c0 13 10 22 22 22 7 0 12-3 15-7-1 9-5 15-12 19h30c-7-4-11-10-12-19 3 4 8 7 15 7 12 0 22-9 22-22C90 38 60 22 50 4z"/></symbol>
+    <symbol id="suit-H" viewBox="0 0 100 100"><path fill="currentColor" d="M50 92C46 87 8 60 8 33 8 18 19 8 32 8c8 0 14 4 18 11 4-7 10-11 18-11 13 0 24 10 24 25 0 27-38 54-42 59z"/></symbol>
+    <symbol id="suit-D" viewBox="0 0 100 100"><path fill="currentColor" d="M50 4C59 20 72 36 86 50 72 64 59 80 50 96 41 80 28 64 14 50 28 36 41 20 50 4z"/></symbol>
+    <symbol id="suit-C" viewBox="0 0 100 100"><g fill="currentColor"><circle cx="50" cy="27" r="19"/><circle cx="27" cy="57" r="19"/><circle cx="73" cy="57" r="19"/><path d="M45 50h10c0 22 4 34 13 44H32c9-10 13-22 13-44z"/></g></symbol>
+    <symbol id="fish" viewBox="0 0 64 40"><path fill="currentColor" d="M3 20C12 6 33 3 47 17l12-10c2-1 3 0 3 2l-4 11 4 11c0 2-1 3-3 2L47 23C33 37 12 34 3 20z"/><circle cx="14" cy="18" r="2.6" fill="rgba(0,0,0,.55)"/><path d="M24 12c3 5 3 11 0 16" fill="none" stroke="rgba(0,0,0,.18)" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="bot-icon" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="8" width="15" height="11" rx="3.5"/><path d="M12 8V5M10 21h4"/><circle cx="12" cy="4" r="1.2" fill="currentColor"/></g><circle cx="9.3" cy="13" r="1.5" fill="currentColor"/><circle cx="14.7" cy="13" r="1.5" fill="currentColor"/><path d="M9.5 16.3h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="book-icon" viewBox="0 0 24 24"><g fill="currentColor"><rect x="7" y="3" width="12" height="16" rx="2" opacity=".45"/><rect x="5" y="5" width="12" height="16" rx="2"/></g></symbol>
+  </svg>
+
+  <!-- ============ HOME ============ -->
+  <section id="screen-home" class="screen active" aria-labelledby="home-title">
+    <div class="home">
+      <div class="hero" aria-hidden="true">
+        <div class="rises"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="deco" id="deco"></div>
+        <svg class="hero-fish"><use href="#fish"/></svg>
+      </div>
+      <div class="monogram" role="img" aria-label="A and D"><span class="mono">A<span class="amp">&amp;</span>D</span></div>
+      <h1 id="home-title" class="title"><span>Go</span> <span>Fish</span></h1>
+      <p class="tagline">Got any sevens? A card game for you and your people.</p>
+
+      <form id="home-form" class="panel" autocomplete="off" novalidate>
+        <label class="field">
+          <span>Your name</span>
+          <input id="name" maxlength="16" autocomplete="nickname" enterkeyhint="go" placeholder="e.g. Sam">
+        </label>
+        <div class="create-row">
+          <button id="btn-create" type="button" class="btn primary">Play with friends</button>
+          <button id="btn-solo" type="button" class="btn solo">
+            <svg aria-hidden="true"><use href="#bot-icon"/></svg>Play vs computer
+          </button>
+        </div>
+        <div class="divider"><span>or join a friend's room</span></div>
+        <div class="join-row">
+          <input id="code" maxlength="4" placeholder="CODE" autocapitalize="characters" spellcheck="false" aria-label="Room code" inputmode="text">
+          <button id="btn-join" type="button" class="btn">Join</button>
+        </div>
+        <p id="home-error" class="form-error" role="alert"></p>
+      </form>
+    </div>
+  </section>
+
+  <!-- ============ LOBBY ============ -->
+  <section id="screen-lobby" class="screen" aria-label="Lobby">
+    <div class="lobby panel">
+      <p class="eyebrow">Room code</p>
+      <div id="lobby-code" class="code-tiles" aria-live="polite"></div>
+      <button id="btn-share" type="button" class="btn small ghost">Share invite link</button>
+      <ul id="lobby-players" class="lobby-players"></ul>
+      <div id="bot-controls" class="bot-controls">
+        <button id="btn-add-bot" type="button" class="btn small add-bot">
+          <svg aria-hidden="true"><use href="#bot-icon"/></svg>Add computer player
+        </button>
+        <fieldset class="seg compact" id="level-seg">
+          <legend>Computer skill</legend>
+          <label><input type="radio" name="level" value="easy"><span>Easy</span></label>
+          <label><input type="radio" name="level" value="smart"><span>Smart</span></label>
+        </fieldset>
+      </div>
+      <p id="lobby-hint" class="hint"></p>
+      <button id="btn-start" type="button" class="btn primary">Start game</button>
+      <button id="btn-leave-lobby" type="button" class="btn ghost small">Leave room</button>
+    </div>
+  </section>
+
+  <!-- ============ TABLE ============ -->
+  <section id="screen-table" class="screen" aria-label="Game table">
+    <div class="rim" aria-hidden="true"></div>
+    <header class="topbar">
+      <button id="btn-menu" class="icon-btn" type="button" aria-label="Menu">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <span class="chips">
+        <span id="room-chip" class="room-chip"></span>
+        <span id="mode-chip" class="mode-chip"></span>
+      </span>
+      <button id="btn-log" class="icon-btn" type="button" aria-label="Game log">
+        <svg viewBox="0 0 24 24"><path d="M6 4h9l3 3v13H6zM9 10h6M9 14h6M9 18h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+
+    <div id="seats" class="seats"></div>
+
+    <div class="center">
+      <div id="pond" class="pond">
+        <div class="water" aria-hidden="true"></div>
+        <div class="pond-cards"></div>
+        <div class="pond-count"><svg><use href="#fish"/></svg><span></span></div>
+      </div>
+      <div class="status-row">
+        <div id="status" class="status" aria-live="polite"><span class="status-text"></span></div>
+        <button id="btn-skip" type="button" class="btn small ghost" hidden>Skip their turn</button>
+      </div>
+      <div id="last-log" class="last-log"></div>
+    </div>
+
+    <div class="me-row">
+      <div id="me-badge" class="me-badge">
+        <span class="avatar"><span class="initial"></span></span>
+        <span class="me-name"></span>
+      </div>
+      <div id="my-books" class="my-books" aria-label="Your books"></div>
+    </div>
+    <div id="hand" class="hand" aria-label="Your hand"></div>
+    <div id="actions" class="actions"></div>
+  </section>
+
+  <!-- Results -->
+  <div id="results" class="results" hidden>
+    <div class="results-card" role="dialog" aria-labelledby="results-title">
+      <p id="results-eyebrow" class="eyebrow">Game over</p>
+      <h2 id="results-title" class="results-title"></h2>
+      <ol id="standings" class="standings"></ol>
+      <div class="results-actions">
+        <button id="btn-rematch" type="button" class="btn primary">Play again</button>
+        <button id="btn-results-leave" type="button" class="btn ghost">Leave</button>
+      </div>
+      <p id="results-hint" class="hint"></p>
+    </div>
+  </div>
+
+  <!-- How do you win? (asked before every match) -->
+  <dialog id="dlg-mode" aria-labelledby="mode-title">
+    <h3 id="mode-title">How do you win?</h3>
+    <div class="mode-options">
+      <button type="button" class="mode-option" data-mode="books">
+        <span class="mode-art" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span class="mode-text">
+          <b>Most books</b>
+          <small>Play until all 13 sets of four are made. Whoever collected the most sets wins.</small>
+        </span>
+        <span class="last-pick">last time</span>
+      </button>
+      <button type="button" class="mode-option" data-mode="empty">
+        <span class="mode-art empty-art" aria-hidden="true"><i></i><i></i><svg><use href="#fish"/></svg></span>
+        <span class="mode-text">
+          <b>First out</b>
+          <small>The first player to run out of cards wins on the spot.</small>
+        </span>
+        <span class="last-pick">last time</span>
+      </button>
+    </div>
+    <div class="dlg-actions"><button type="button" class="btn ghost" data-close>Cancel</button></div>
+  </dialog>
+
+  <!-- Menu -->
+  <dialog id="dlg-menu">
+    <h3>Settings</h3>
+    <fieldset class="seg" id="speed-seg">
+      <legend>Animation speed</legend>
+      <label><input type="radio" name="speed" value="normal"><span>Normal</span></label>
+      <label><input type="radio" name="speed" value="fast"><span>Fast</span></label>
+      <label><input type="radio" name="speed" value="off"><span>Off</span></label>
+    </fieldset>
+    <label class="switch"><input type="checkbox" id="opt-vibrate"><span>Vibration</span></label>
+    <div class="dlg-actions">
+      <button id="btn-leave-game" type="button" class="btn ghost danger">Leave game</button>
+      <button type="button" class="btn" data-close>Done</button>
+    </div>
+  </dialog>
+
+  <!-- Log -->
+  <dialog id="dlg-log">
+    <h3>Game log</h3>
+    <ol id="log-list" class="log-list"></ol>
+    <div class="dlg-actions"><button type="button" class="btn" data-close>Close</button></div>
+  </dialog>
+
+  <div id="fx" aria-hidden="true"></div>
+  <div id="toast" role="status"></div>
+  <div id="conn" class="conn-pill" hidden>Reconnecting…</div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
