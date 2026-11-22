@@ -648,9 +648,12 @@ function wire() {
     else $('#btn-create').click();
   });
 
-  // Before every match, the host picks how it's won.
+  // Before every match: in the lobby, a clear vote winner decides. Otherwise (a tie, no votes,
+  // or a rematch, where the lobby votes are old news) the host picks how it's won.
   const startWithMode = async (kind) => {
-    const mode = await ui.chooseMode(store.get('gofish:mode', 'books'), lastRoom ? ui.tallyVotes(lastRoom) : null);
+    const tally = lastRoom ? ui.tallyVotes(lastRoom) : null;
+    const winner = kind === 'start' && tally ? ui.voteWinner(tally) : null;
+    const mode = winner ?? await ui.chooseMode(store.get('gofish:mode', 'books'), tally);
     if (!mode) return;
     store.set('gofish:mode', mode);
     conn?.send({ t: kind, mode });

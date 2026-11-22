@@ -19,7 +19,7 @@ It runs entirely on Cloudflare's **free plan**, so it costs nothing to host.
   - **Most books:** play until all 13 sets of four are made; most sets wins.
   - **First out:** the first player to run out of cards wins on the spot.
 - **You hand over your own cards.** When someone asks you, tap each matching card and press **Give**, or press **Go Fish!** No fibbing: the game knows. *"Don't be smart, ik you have it. Give it to them! 😏"*
-- **Decide together in the lobby.** Vote on how to win (the host sees the votes when starting) and send quick-chat lines like *"I think First out is better 🏃"*, with no need to switch to another app.
+- **Decide together in the lobby.** Vote on how to win (the most-voted mode is what Start plays; on a tie the host picks) and send quick-chat lines like *"I think First out is better 🏃"*, with no need to switch to another app.
 - **Emoji reactions.** Tap the smiley next to your name and your emoji pops up in a thought cloud over your head, for everyone at the table.
 - **Sound effects** for card taps, dealing, Go Fish splashes, completed books and winning, all generated in the browser (no audio files).
 - **Animations for every move:** dealing, cards flying between players, "Go Fish!" splashes, glowing sets of four, confetti. Tap during an animation to skip ahead.

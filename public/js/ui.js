@@ -110,7 +110,10 @@ export function renderLobby(msg) {
   const start = $('#btn-start');
   start.hidden = !isCreator;
   start.disabled = n < 2;
-  start.textContent = n < 2 ? 'Waiting for players…' : `Start game (${n} players)`;
+  const winner = voteWinner(tallyVotes(msg));
+  start.textContent = n < 2
+    ? 'Waiting for players…'
+    : winner ? `Start game: ${MODE_SHORT[winner]} (${n} players)` : `Start game (${n} players)`;
 
   $('#bot-controls').hidden = !isCreator;
   $('#btn-add-bot').disabled = n >= 6;
@@ -128,6 +131,15 @@ export function renderLobby(msg) {
   return { fresh };
 }
 
+const MODE_SHORT = { books: 'Most books', empty: 'First out' };
+
+/** The mode with the most votes, or null for a tie / no votes. */
+export function voteWinner(tally) {
+  const b = tally.books.length;
+  const e = tally.empty.length;
+  return b === e ? null : b > e ? 'books' : 'empty';
+}
+
 /** Votes from people still in the room: { books: [players], empty: [players] }. */
 export function tallyVotes(msg) {
   const out = { books: [], empty: [] };
@@ -140,13 +152,12 @@ export function tallyVotes(msg) {
 
 function renderVotes(msg) {
   const tally = tallyVotes(msg);
-  const max = Math.max(tally.books.length, tally.empty.length);
   for (const b of document.querySelectorAll('.vote-btn')) {
     const voters = tally[b.dataset.mode];
     const mine = msg.votes?.[msg.you] === b.dataset.mode;
     b.setAttribute('aria-pressed', String(mine));
     b.classList.toggle('mine', mine);
-    b.classList.toggle('leading', voters.length > 0 && voters.length === max && tally.books.length !== tally.empty.length);
+    b.classList.toggle('leading', voteWinner(tally) === b.dataset.mode);
     const count = b.querySelector('.vote-count');
     if (count.textContent !== String(voters.length)) {
       count.textContent = voters.length;

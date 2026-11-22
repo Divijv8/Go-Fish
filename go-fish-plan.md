@@ -130,7 +130,7 @@ Every message includes a protocol version `v`. If it doesn't match, the client s
 - `start { mode }` (creator only; `mode` is `"books"` or `"empty"`)
 - `ask { targetId, rank }`: opens a question; the game waits for the target's `answer`
 - `answer { cards }` (only the asked player): the cards handed over, or `[]` for "Go Fish"
-- `vote { mode }` (lobby): vote `"books"` or `"empty"`, or `null` to take the vote back. Saved in the room; the host's mode chooser shows the tally, but the host still decides
+- `vote { mode }` (lobby): vote `"books"` or `"empty"`, or `null` to take the vote back. Saved in the room. On Start, a clear winner is used straight away; on a tie or no votes (and on rematch) the host picks, with the tally shown
 - `chat { i }` (lobby): send preset quick-chat line number `i`; the room keeps the last 15 so reconnecting players see them, at most one per 0.9 s
 - `react { emoji }`: one of a fixed set of emoji; relayed to everyone, never stored, at most one per 0.6 s
 - `skip` (creator only, when the current player is offline)

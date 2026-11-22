@@ -312,6 +312,7 @@ input::placeholder { color: rgba(246, 241, 230, .35); }
 .chip:active { transform: scale(.92); background: rgba(240, 198, 107, .25); }
 @media (hover: hover) { .chip:hover { background: rgba(240, 198, 107, .16); } }
 
+.vote-note { margin: 0; text-align: center; font-size: .75rem; color: var(--muted); }
 .vote-pill { display: inline-block; align-self: flex-start; margin-top: 6px; font-size: .72rem; font-weight: 600; padding: .2em .65em; border-radius: 99px; background: rgba(122, 215, 240, .18); color: #a8ecfb; }
 .vote-pill[hidden] { display: none; }
 
