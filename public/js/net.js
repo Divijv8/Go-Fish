@@ -1,5 +1,5 @@
 // WebSocket connection to a room, with automatic reconnects.
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 5;
 const PING_MS = 25_000;
 
 /**

@@ -96,6 +96,7 @@ Keep `game.js` pure so it can be tested without Cloudflare or a browser.
 - 2-6 players. Deal 7 cards each for 2-3 players, 5 each for 4+.
 - Check for books right after dealing (a dealt hand can already hold four of a kind).
 - Turn: ask one other player for a rank you already hold.
+- **The asked player answers by hand:** they tap each card of that rank and press Give, or press Go Fish. The room checks the answer: saying Go Fish while holding the rank is refused ("Don't be smart, ik you have it. Give it to them! 😏"), and so is handing over only some of them. Bots answer by themselves; a player who is offline is answered for (honestly) after 6 s, and one who is here but idle after 90 s.
 - If they have it, they give you all cards of that rank, and you go again.
 - If not, "Go Fish": draw one card. If it's the rank you asked for, go again. Otherwise the turn passes.
 - Four of a kind forms a book, which is laid down.
@@ -127,7 +128,11 @@ Every message includes a protocol version `v`. If it doesn't match, the client s
 **Client → Room**
 - `join { name, token? }`: a new player, or a returning one with a saved token
 - `start { mode }` (creator only; `mode` is `"books"` or `"empty"`)
-- `ask { targetId, rank }`
+- `ask { targetId, rank }`: opens a question; the game waits for the target's `answer`
+- `answer { cards }` (only the asked player): the cards handed over, or `[]` for "Go Fish"
+- `vote { mode }` (lobby): vote `"books"` or `"empty"`, or `null` to take the vote back. Saved in the room; the host's mode chooser shows the tally, but the host still decides
+- `chat { i }` (lobby): send preset quick-chat line number `i`; the room keeps the last 15 so reconnecting players see them, at most one per 0.9 s
+- `react { emoji }`: one of a fixed set of emoji; relayed to everyone, never stored, at most one per 0.6 s
 - `skip` (creator only, when the current player is offline)
 - `rematch { mode }` (creator only)
 - `addBot`, `removeBot { id }`, `botLevel { level }` (creator only, in the lobby)
@@ -136,14 +141,17 @@ Every message includes a protocol version `v`. If it doesn't match, the client s
 
 **Room → Client**
 - `welcome { playerId, token }`: the client saves the token in `localStorage` for reconnecting
-- `room { code, status, creatorId, you, players: [{ id, name, connected, handSize, books }], hand, deckCount, turnId, log, standings, events }`: one message for lobby, game and game over. `events` lists what just happened (`deal`, `ask`, `transfer`, `gofish`, `draw`, `book`, `turn`, `skip`, `gameover`), already redacted for that player, so the UI can animate it (see section 14)
+- `room { code, status, creatorId, you, players: [{ id, name, connected, handSize, books }], hand, deckCount, turnId, pending, log, standings, events }` (`pending` is `{ from, to, rank }` while an ask is waiting for its answer; also `votes { playerId: mode }` and, in the lobby, `chat [{ id, from, name, text, at }]`): one message for lobby, game and game over. `events` lists what just happened (`deal`, `ask`, `transfer`, `gofish`, `draw`, `book`, `turn`, `skip`, `gameover`), already redacted for that player, so the UI can animate it (see section 14)
+- `react { from, emoji }`: show that emoji in a thought cloud over that player
 - `error { code, message, fatal }`: `fatal` means stop reconnecting (room gone, full, already started)
 
 **HTTP**
 - `POST /api/rooms` → `{ code }` creates a room
 - `GET /ws/:code` → WebSocket upgrade to that room
 
-The room validates every `ask`: it must be that player's turn, the target must be a valid player with cards, and the rank must be in the asker's hand.
+The room validates every `ask`: it must be that player's turn, no other ask can be waiting, the target must be a valid player with cards, and the rank must be in the asker's hand. It validates every `answer`: only the asked player, only cards they hold of the asked rank, and all of them (`NICE_TRY`, `GIVE_ALL`, `WRONG_CARD` errors otherwise).
+
+Protocol version is **5** (4: two-step asks and reactions; 5: lobby votes and quick chat).
 
 ## 9. Milestones
 

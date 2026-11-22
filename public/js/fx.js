@@ -309,3 +309,64 @@ export function vibrate(pattern) {
   if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return; // browsers block it before a tap
   try { navigator.vibrate?.(pattern); } catch { /* unsupported */ }
 }
+
+// ---------- emoji reactions ----------
+// They live in their own layer so tap-to-skip never cuts them short, and they ignore the
+// animation-speed setting: a reaction is a message, not decoration.
+
+const clouds = new Map(); // one cloud per player; a new reaction replaces the old one
+
+export function reaction(anchor, emoji, key) {
+  if (!anchor) return;
+  const layerEl = document.getElementById('fx-react');
+  clouds.get(key)?.remove();
+  const r = rectOf(anchor);
+  const c = document.createElement('div');
+  c.className = 'cloud';
+  c.innerHTML = '<span class="cloud-emoji"></span><i class="puff p1"></i><i class="puff p2"></i>';
+  c.querySelector('.cloud-emoji').textContent = emoji;
+  layerEl.append(c);
+  clouds.set(key, c);
+
+  const cw = c.offsetWidth;
+  const ch = c.offsetHeight;
+  const below = r.top < ch + 30; // no room above (top seats): float below the avatar instead
+  const x = Math.min(Math.max(r.left + r.width / 2 + 14, cw / 2 + 6), innerWidth - cw / 2 - 6);
+  c.style.left = `${x}px`;
+  c.style.top = `${below ? r.bottom + 24 : r.top - 24}px`;
+  c.classList.toggle('below', below);
+  c.style.setProperty('--tail', `${r.left + r.width / 2 - x}px`); // puffs trail back to the avatar
+
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const grow = c.animate(
+    reduced
+      ? [{ opacity: 0 }, { opacity: 1 }]
+      : [{ transform: 'scale(.2) rotate(-12deg)', opacity: 0 }, { transform: 'scale(1) rotate(0)', opacity: 1 }],
+    { duration: reduced ? 150 : 520, easing: SPRING, fill: 'both' },
+  );
+  if (!reduced) {
+    c.querySelector('.cloud-emoji').animate(
+      [{ transform: 'scale(.4) rotate(-25deg)' }, { transform: 'scale(1.25) rotate(10deg)', offset: 0.55 }, { transform: 'scale(1) rotate(0)' }],
+      { duration: 650, delay: 120, easing: 'ease-out', fill: 'both' },
+    );
+  }
+  grow.finished.catch(() => {}).then(() => {
+    c.classList.add('bob');
+    setTimeout(() => {
+      if (clouds.get(key) !== c) return;
+      c.classList.remove('bob');
+      c.animate(
+        [{ transform: 'translateY(0) scale(1)', opacity: 1 }, { transform: `translateY(${below ? 10 : -22}px) scale(.9)`, opacity: 0 }],
+        { duration: 450, easing: 'ease-in', fill: 'forwards' },
+      ).finished.catch(() => {}).then(() => {
+        c.remove();
+        if (clouds.get(key) === c) clouds.delete(key);
+      });
+    }, 2300);
+  });
+}
+
+export function clearReactions() {
+  for (const c of clouds.values()) c.remove();
+  clouds.clear();
+}

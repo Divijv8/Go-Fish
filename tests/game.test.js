@@ -1,11 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createGame, ask, skipTurn, redactEvent, newDeck, rankOf, currentPlayer,
+  createGame, ask, answer, autoAnswer, skipTurn, redactEvent, newDeck, rankOf, currentPlayer,
   standingsOf, totalBooks, handSizeFor,
 } from '../src/game.js';
 
 // Deterministic RNG so failures are reproducible.
+// Ask, then have the asked player answer honestly: one full move.
+function play(state, askerId, targetId, rank) {
+  const asked = ask(state, askerId, targetId, rank);
+  if (asked.error) return asked;
+  const answered = autoAnswer(state);
+  if (answered.error) return answered;
+  return { events: [...asked.events, ...answered.events] };
+}
+
 function mulberry32(seed) {
   return () => {
     seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
@@ -78,21 +87,21 @@ test('books dealt in the opening hand are collected immediately', () => {
 
 test('validates asks', () => {
   const s = makeState([['7H', '8C'], ['7S', '2D']], ['3C']);
-  assert.match(ask(s, 'p1', 'p0', '7').error, /not your turn/);
-  assert.match(ask(s, 'p0', 'p0', '7').error, /another player/);
-  assert.match(ask(s, 'p0', 'nobody', '7').error, /another player/);
-  assert.match(ask(s, 'p0', 'p1', '2').error, /rank you hold/);
-  assert.match(ask(s, 'p0', 'p1', 'Z').error, /rank you hold/);
+  assert.match(play(s, 'p1', 'p0', '7').error, /not your turn/);
+  assert.match(play(s, 'p0', 'p0', '7').error, /another player/);
+  assert.match(play(s, 'p0', 'nobody', '7').error, /another player/);
+  assert.match(play(s, 'p0', 'p1', '2').error, /rank you hold/);
+  assert.match(play(s, 'p0', 'p1', 'Z').error, /rank you hold/);
 });
 
 test('cannot ask a player with no cards', () => {
   const s = makeState([['7H'], [], ['5D']], ['3C']);
-  assert.match(ask(s, 'p0', 'p1', '7').error, /no cards/);
+  assert.match(play(s, 'p0', 'p1', '7').error, /no cards/);
 });
 
 test('a successful ask transfers all matching cards and keeps the turn', () => {
   const s = makeState([['7H', '8C'], ['7S', '7D', '2D']], ['3C']);
-  const { events } = ask(s, 'p0', 'p1', '7');
+  const { events } = play(s, 'p0', 'p1', '7');
   assert.deepEqual(s.players[0].hand, ['7S', '7H', '7D', '8C']);
   assert.deepEqual(s.players[1].hand, ['2D']);
   assert.equal(currentPlayer(s).id, 'p0');
@@ -101,7 +110,7 @@ test('a successful ask transfers all matching cards and keeps the turn', () => {
 
 test('go fish draws a card and passes the turn', () => {
   const s = makeState([['7H'], ['2D']], ['9C', '3C']);
-  const { events } = ask(s, 'p0', 'p1', '7');
+  const { events } = play(s, 'p0', 'p1', '7');
   assert.deepEqual(s.players[0].hand, ['3C', '7H']);
   assert.equal(currentPlayer(s).id, 'p1');
   assert.deepEqual(events.map((e) => e.type), ['ask', 'gofish', 'draw', 'turn']);
@@ -110,20 +119,20 @@ test('go fish draws a card and passes the turn', () => {
 
 test('fishing the asked rank is lucky and keeps the turn', () => {
   const s = makeState([['7H'], ['2D']], ['9C', '7C']);
-  const { events } = ask(s, 'p0', 'p1', '7');
+  const { events } = play(s, 'p0', 'p1', '7');
   assert.equal(currentPlayer(s).id, 'p0');
   assert.equal(events.find((e) => e.type === 'draw').lucky, true);
 });
 
 test('go fish with an empty pile just passes the turn', () => {
   const s = makeState([['7H'], ['2D']], []);
-  ask(s, 'p0', 'p1', '7');
+  play(s, 'p0', 'p1', '7');
   assert.equal(currentPlayer(s).id, 'p1');
 });
 
 test('four of a kind becomes a book', () => {
   const s = makeState([['7H', '7C', '7D', '2S'], ['7S', '3D']], ['9C']);
-  const { events } = ask(s, 'p0', 'p1', '7');
+  const { events } = play(s, 'p0', 'p1', '7');
   assert.deepEqual(s.players[0].books, ['7']);
   assert.deepEqual(s.players[0].hand, ['2S']);
   const book = events.find((e) => e.type === 'book');
@@ -134,7 +143,7 @@ test('four of a kind becomes a book', () => {
 test('a player who runs out of cards draws at the start of their turn', () => {
   // p0 completes a book with their last cards, so their hand is empty and they go again.
   const s = makeState([['7H', '7C', '7D'], ['7S', '3D']], ['9C']);
-  const { events } = ask(s, 'p0', 'p1', '7');
+  const { events } = play(s, 'p0', 'p1', '7');
   assert.deepEqual(s.players[0].hand, ['9C']);
   assert.equal(currentPlayer(s).id, 'p0');
   const drawEvent = events.find((e) => e.type === 'draw');
@@ -144,8 +153,8 @@ test('a player who runs out of cards draws at the start of their turn', () => {
 test('a player with no cards and an empty pile is skipped', () => {
   // p0 takes p1's last card; turn later reaches p1, who is empty with no pile.
   const s = makeState([['7H', '2C'], ['7S'], ['2D', '9S']], [], 0);
-  ask(s, 'p0', 'p1', '7'); // p0 keeps turn
-  const { events } = ask(s, 'p0', 'p2', '7'); // go fish, empty pile, turn passes to p1 -> skipped -> p2
+  play(s, 'p0', 'p1', '7'); // p0 keeps turn
+  const { events } = play(s, 'p0', 'p2', '7'); // go fish, empty pile, turn passes to p1 -> skipped -> p2
   assert.ok(events.some((e) => e.type === 'skip' && e.playerId === 'p1'));
   assert.equal(currentPlayer(s).id, 'p2');
 });
@@ -161,7 +170,7 @@ test('the game ends when all 13 books are made, with tied places', () => {
   // Give everyone pre-made books so this ask completes the 13th.
   s.players[0].books = ['A', '2', '3', '4', '5', '6'];
   s.players[1].books = ['7', '8', '9', 'T', 'J', 'Q'];
-  const { events } = ask(s, 'p0', 'p1', 'K');
+  const { events } = play(s, 'p0', 'p1', 'K');
   assert.equal(s.status, 'finished');
   assert.equal(totalBooks(s), 13);
   const over = events.find((e) => e.type === 'gameover');
@@ -180,7 +189,7 @@ const emptyMode = (s) => Object.assign(s, { mode: 'empty' });
 
 test('first out: handing over your last cards wins the game', () => {
   const s = emptyMode(makeState([['7H', '2C'], ['7S'], ['3D', '4D']], ['9C']));
-  const { events } = ask(s, 'p0', 'p1', '7');
+  const { events } = play(s, 'p0', 'p1', '7');
   assert.equal(s.status, 'finished');
   const over = events.find((e) => e.type === 'gameover');
   assert.equal(over.mode, 'empty');
@@ -191,20 +200,20 @@ test('first out: handing over your last cards wins the game', () => {
 
 test('first out: completing a book with your last cards wins', () => {
   const s = emptyMode(makeState([['7H', '7C', '7D'], ['7S', '3D']], ['9C']));
-  const { events } = ask(s, 'p0', 'p1', '7');
+  const { events } = play(s, 'p0', 'p1', '7');
   assert.equal(events.find((e) => e.type === 'gameover').winnerId, 'p0');
   assert.deepEqual(s.players[0].hand, [], 'winner does not draw a new card');
 });
 
 test('first out: a lucky draw that completes a book can win', () => {
   const s = emptyMode(makeState([['7H', '7C', '7D'], ['2S', '3D']], ['9C', '7S']));
-  const { events } = ask(s, 'p0', 'p1', '7');
+  const { events } = play(s, 'p0', 'p1', '7');
   assert.equal(events.find((e) => e.type === 'gameover').winnerId, 'p0');
 });
 
 test('first out: the game keeps going while everyone still has cards', () => {
   const s = emptyMode(makeState([['7H', '2C'], ['7S', '5D'], ['3D']], ['9C']));
-  ask(s, 'p0', 'p1', '7');
+  play(s, 'p0', 'p1', '7');
   assert.equal(s.status, 'playing');
 });
 
@@ -233,7 +242,7 @@ test('thousands of random "first out" games end with exactly one empty-handed wi
       const targets = state.players.filter((p) => p !== me && p.hand.length > 0);
       const target = targets[Math.floor(rng() * targets.length)];
       const rank = rankOf(me.hand[Math.floor(rng() * me.hand.length)]);
-      const res = ask(state, me.id, target.id, rank);
+      const res = play(state, me.id, target.id, rank);
       assert.equal(res.error, undefined, `seed ${seed}: ${res.error}`);
       assert.equal(allCards(state).length, 52);
       assert.ok(++moves < 3000, `seed ${seed}: game did not end`);
@@ -268,7 +277,7 @@ test('thousands of random games always finish with all cards accounted for', () 
       const targets = state.players.filter((p) => p !== me && p.hand.length > 0);
       const target = targets[Math.floor(rng() * targets.length)];
       const rank = rankOf(me.hand[Math.floor(rng() * me.hand.length)]);
-      const res = ask(state, me.id, target.id, rank);
+      const res = play(state, me.id, target.id, rank);
       assert.equal(res.error, undefined, `seed ${seed}: ${res.error}`);
       assert.equal(allCards(state).length, 52, `seed ${seed}: card count`);
       assert.ok(++moves < 2000, `seed ${seed}: game did not end`);
@@ -277,4 +286,55 @@ test('thousands of random games always finish with all cards accounted for', () 
     assert.equal(state.deck.length, 0);
     assert.ok(state.players.every((p) => p.hand.length === 0));
   }
+});
+
+// ---------- answering an ask ----------
+
+test('asking opens a question; nothing moves until the asked player answers', () => {
+  const s = makeState([['7H', '8C'], ['7S', '7D', '2D']], ['3C']);
+  const { events } = ask(s, 'p0', 'p1', '7');
+  assert.deepEqual(events.map((e) => e.type), ['ask']);
+  assert.deepEqual(s.pending, { from: 'p0', to: 'p1', rank: '7' });
+  assert.deepEqual(s.players[1].hand, ['7S', '7D', '2D']);
+  assert.match(ask(s, 'p0', 'p1', '8').error, /Waiting for P1/);
+});
+
+test('the asked player must hand over every card of that rank', () => {
+  const s = makeState([['7H', '8C'], ['7S', '7D', '2D']], ['3C']);
+  ask(s, 'p0', 'p1', '7');
+  assert.equal(answer(s, 'p0', []).error, "It's P1's turn to answer.");
+  const cheat = answer(s, 'p1', []);
+  assert.equal(cheat.code, 'NICE_TRY');
+  assert.match(cheat.error, /Don't be smart/);
+  assert.equal(answer(s, 'p1', ['7S']).code, 'GIVE_ALL');
+  assert.equal(answer(s, 'p1', ['7S', '2D']).code, 'WRONG_CARD');
+  assert.match(answer(s, 'p1', ['7C']).error, /don't have/);
+  assert.ok(s.pending, 'still waiting after bad answers');
+
+  const { events } = answer(s, 'p1', ['7D', '7S']);
+  assert.deepEqual(events.map((e) => e.type), ['transfer', 'turn']);
+  assert.equal(s.pending, null);
+  assert.deepEqual(s.players[1].hand, ['2D']);
+  assert.equal(currentPlayer(s).id, 'p0');
+});
+
+test('saying Go Fish when you have none sends the asker fishing', () => {
+  const s = makeState([['7H'], ['2D']], ['9C', '3C']);
+  ask(s, 'p0', 'p1', '7');
+  const { events } = answer(s, 'p1', []);
+  assert.deepEqual(events.map((e) => e.type), ['gofish', 'draw', 'turn']);
+  assert.equal(currentPlayer(s).id, 'p1');
+});
+
+test('autoAnswer answers honestly and skipTurn drops an open question', () => {
+  const s = makeState([['7H', '2C'], ['7S', '5D'], ['3D']], ['9C']);
+  ask(s, 'p0', 'p1', '7');
+  const { events } = autoAnswer(s, 'P1 was away.');
+  assert.equal(events[0].type, 'transfer');
+  assert.ok(s.log.includes('P1 was away.'));
+
+  ask(s, 'p0', 'p2', '2');
+  skipTurn(s);
+  assert.equal(s.pending, null);
+  assert.equal(currentPlayer(s).id, 'p1');
 });

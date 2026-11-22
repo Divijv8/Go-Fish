@@ -1,7 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, ask, currentPlayer, rankOf, standingsOf } from '../src/game.js';
+import { createGame, ask, autoAnswer, currentPlayer, rankOf, standingsOf } from '../src/game.js';
 import { newMemory, observe, chooseBotMove, animationMs } from '../src/bot.js';
+
+// Ask, then have the asked player answer honestly: one full move.
+function play(state, askerId, targetId, rank) {
+  const asked = ask(state, askerId, targetId, rank);
+  if (asked.error) return asked;
+  const answered = autoAnswer(state);
+  if (answered.error) return answered;
+  return { events: [...asked.events, ...answered.events] };
+}
 
 function mulberry32(seed) {
   return () => {
@@ -80,7 +89,7 @@ test('bot moves are always legal; bot-only games always finish', () => {
       while (state.status === 'playing') {
         const id = currentPlayer(state).id;
         const mv = chooseBotMove(state, id, mem, level, rng);
-        const res = ask(state, id, mv.targetId, mv.rank);
+        const res = play(state, id, mv.targetId, mv.rank);
         assert.equal(res.error, undefined, `${level} seed ${seed}: ${res.error}`);
         observe(mem, res.events);
         assert.ok(++moves < 3000);
@@ -100,7 +109,7 @@ test('smart bots beat easy bots most of the time', () => {
     while (state.status === 'playing') {
       const id = currentPlayer(state).id;
       const mv = chooseBotMove(state, id, mem, id, rng);
-      observe(mem, ask(state, id, mv.targetId, mv.rank).events);
+      observe(mem, play(state, id, mv.targetId, mv.rank).events);
     }
     const top = standingsOf(state)[0];
     if (top.id === 'smart' && top.place === 1 && standingsOf(state)[1].books < top.books) smartWins++;

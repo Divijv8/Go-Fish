@@ -74,6 +74,7 @@ export function createGame(players, rng = Math.random, { mode = 'books' } = {}) 
     turnIndex: Math.floor(rng() * players.length),
     log: [],
     standings: null,
+    pending: null, // { from, to, rank } while the asked player decides what to give
   };
   const events = [];
 
@@ -99,13 +100,17 @@ export const findPlayer = (state, id) => state.players.find((p) => p.id === id);
 export const totalBooks = (state) => state.players.reduce((n, p) => n + p.books.length, 0);
 
 /**
- * The current player asks another player for a rank.
+ * The current player asks another player for a rank. This only opens the question:
+ * the asked player then answers with `answer` (hand over the cards, or say "Go Fish").
  * @returns {{error: string} | {events: object[]}}
  */
 export function ask(state, askerId, targetId, rank) {
   if (state.status !== 'playing') return { error: 'The game is not in progress.' };
   const asker = currentPlayer(state);
   if (asker.id !== askerId) return { error: "It's not your turn." };
+  if (state.pending) {
+    return { error: `Waiting for ${findPlayer(state, state.pending.to)?.name ?? 'them'} to answer.` };
+  }
   const target = findPlayer(state, targetId);
   if (!target || target === asker) return { error: 'Pick another player to ask.' };
   if (target.hand.length === 0) return { error: `${target.name} has no cards.` };
@@ -113,17 +118,50 @@ export function ask(state, askerId, targetId, rank) {
     return { error: 'You can only ask for a rank you hold.' };
   }
 
-  const events = [{ type: 'ask', from: asker.id, to: target.id, rank }];
-  const given = target.hand.filter((c) => rankOf(c) === rank);
+  state.pending = { from: asker.id, to: target.id, rank };
+  addLog(state, `${asker.name} asked ${target.name} for ${rankPlural(rank)}.`);
+  return { events: [{ type: 'ask', from: asker.id, to: target.id, rank }] };
+}
 
-  if (given.length > 0) {
+/**
+ * The asked player answers: `cards` are the cards they hand over, or [] for "Go Fish".
+ * Honesty is enforced: you must hand over every card of the asked rank you hold.
+ * @returns {{error: string, code?: string} | {events: object[]}}
+ */
+export function answer(state, responderId, cards) {
+  if (state.status !== 'playing') return { error: 'The game is not in progress.' };
+  const p = state.pending;
+  if (!p) return { error: 'Nobody is asking you for anything right now.' };
+  const target = findPlayer(state, p.to);
+  const asker = findPlayer(state, p.from);
+  if (responderId !== target.id) return { error: `It's ${target.name}'s turn to answer.` };
+  if (!Array.isArray(cards)) return { error: 'Pick the cards to give.' };
+
+  const picked = [...new Set(cards.map(String))];
+  const held = target.hand.filter((c) => rankOf(c) === p.rank);
+  if (picked.some((c) => !target.hand.includes(c))) return { error: "You don't have that card." };
+  if (picked.some((c) => rankOf(c) !== p.rank)) {
+    return { error: `${asker.name} asked for ${rankPlural(p.rank)}. Only give those.`, code: 'WRONG_CARD' };
+  }
+  if (picked.length === 0 && held.length > 0) {
+    return { error: "Don't be smart, ik you have it. Give it to them! 😏", code: 'NICE_TRY' };
+  }
+  if (picked.length < held.length) {
+    return { error: `You have ${held.length} ${rankPlural(p.rank)}. Give them all!`, code: 'GIVE_ALL' };
+  }
+
+  state.pending = null;
+  const rank = p.rank;
+  const events = [];
+
+  if (held.length > 0) {
     target.hand = target.hand.filter((c) => rankOf(c) !== rank);
-    asker.hand.push(...given);
+    asker.hand.push(...held);
     sortHand(asker.hand);
-    events.push({ type: 'transfer', from: target.id, to: asker.id, cards: given });
+    events.push({ type: 'transfer', from: target.id, to: asker.id, cards: held });
     addLog(
       state,
-      `${asker.name} took ${given.length === 1 ? aRank(rank) : `${given.length} ${rankPlural(rank)}`} from ${target.name}.`,
+      `${asker.name} took ${held.length === 1 ? aRank(rank) : `${held.length} ${rankPlural(rank)}`} from ${target.name}.`,
     );
     // "First out" mode: handing over your last cards empties your hand, so you win.
     if (checkGameOver(state, events)) return { events };
@@ -133,7 +171,7 @@ export function ask(state, askerId, targetId, rank) {
   }
 
   events.push({ type: 'gofish', from: asker.id, to: target.id, rank });
-  addLog(state, `${asker.name} asked ${target.name} for ${rankPlural(rank)}. Go Fish!`);
+  addLog(state, `${target.name} said "Go Fish!"`);
 
   if (state.deck.length > 0) {
     const card = draw(state, asker, events, 'fish', rank);
@@ -146,10 +184,20 @@ export function ask(state, askerId, targetId, rank) {
   return { events };
 }
 
+/** Answer honestly on the asked player's behalf (bots, and players who are away). */
+export function autoAnswer(state, note) {
+  const p = state.pending;
+  if (!p) return { error: 'Nothing to answer.' };
+  const target = findPlayer(state, p.to);
+  if (note) addLog(state, note);
+  return answer(state, p.to, target.hand.filter((c) => rankOf(c) === p.rank));
+}
+
 /** Skip the current player's turn (e.g. they are offline). */
 export function skipTurn(state) {
   if (state.status !== 'playing') return { error: 'The game is not in progress.' };
   const p = currentPlayer(state);
+  state.pending = null; // an open question dies with the turn
   const events = [{ type: 'skip', playerId: p.id, reason: 'away' }];
   addLog(state, `${p.name}'s turn was skipped.`);
   nextPlayer(state);

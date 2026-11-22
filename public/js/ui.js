@@ -1,5 +1,5 @@
 // Rendering. Turns a "display" object into DOM, reusing elements so CSS transitions can run.
-import { makeCard, sortHand, rankOf, rankLabel, rankPlural } from './cards.js';
+import { makeCard, sortHand, rankOf, rankLabel, rankPlural, aRank } from './cards.js';
 import * as fx from './fx.js';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
@@ -117,11 +117,93 @@ export function renderLobby(msg) {
   $('#level-seg').hidden = bots === 0;
   for (const r of document.querySelectorAll('input[name="level"]')) r.checked = r.value === msg.botLevel;
 
+  renderVotes(msg);
+  const fresh = renderChat(msg);
+
   $('#lobby-hint').textContent = isCreator
     ? n < 2
       ? 'Share the code, or add a computer player.'
       : n >= 6 ? 'The table is full. Deal them in!' : 'Start when everyone is in. Up to 6 players.'
     : `Waiting for ${creator?.name ?? 'the host'} to start the game…`;
+  return { fresh };
+}
+
+/** Votes from people still in the room: { books: [players], empty: [players] }. */
+export function tallyVotes(msg) {
+  const out = { books: [], empty: [] };
+  for (const p of msg.players) {
+    const v = msg.votes?.[p.id];
+    if (out[v]) out[v].push(p);
+  }
+  return out;
+}
+
+function renderVotes(msg) {
+  const tally = tallyVotes(msg);
+  const max = Math.max(tally.books.length, tally.empty.length);
+  for (const b of document.querySelectorAll('.vote-btn')) {
+    const voters = tally[b.dataset.mode];
+    const mine = msg.votes?.[msg.you] === b.dataset.mode;
+    b.setAttribute('aria-pressed', String(mine));
+    b.classList.toggle('mine', mine);
+    b.classList.toggle('leading', voters.length > 0 && voters.length === max && tally.books.length !== tally.empty.length);
+    const count = b.querySelector('.vote-count');
+    if (count.textContent !== String(voters.length)) {
+      count.textContent = voters.length;
+      fx.pop(count);
+    }
+    const box = b.querySelector('.vote-voters');
+    const key = voters.map((p) => p.id).join(',');
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.innerHTML = voters.map(() => avatarHTML).join('');
+      [...box.children].forEach((a, i) => {
+        paintAvatar(a, voters[i].name);
+        a.title = voters[i].name;
+      });
+    }
+  }
+}
+
+const chatSeen = { code: null, ids: new Set() };
+
+/** Render the quick-chat feed; returns messages that arrived since the last render. */
+function renderChat(msg) {
+  const list = $('#chat-list');
+  if (chatSeen.code !== msg.code) {
+    chatSeen.code = msg.code;
+    chatSeen.ids = new Set(msg.chat.map((c) => c.id)); // what's already there isn't "new"
+    list.replaceChildren();
+  }
+  const fresh = [];
+  const ids = new Set(msg.chat.map((c) => c.id));
+  for (const li of [...list.children]) if (!ids.has(li.dataset.id)) li.remove();
+  for (const c of msg.chat) {
+    if (list.querySelector(`[data-id="${c.id}"]`)) continue;
+    const li = document.createElement('li');
+    li.dataset.id = c.id;
+    const mine = c.from === msg.you;
+    li.className = mine ? 'mine' : '';
+    li.innerHTML = `${mine ? '' : '<span class="chat-name"></span>'}<span class="chat-text"></span>`;
+    if (!mine) li.querySelector('.chat-name').textContent = c.name;
+    li.querySelector('.chat-text').textContent = c.text;
+    if (!chatSeen.ids.has(c.id)) {
+      li.classList.add('new');
+      chatSeen.ids.add(c.id);
+      fresh.push(c);
+    }
+    list.append(li);
+  }
+  list.classList.toggle('empty', msg.chat.length === 0);
+  if (fresh.length) list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
+  else list.scrollTop = list.scrollHeight;
+  return fresh;
+}
+
+export function renderChatChips(lines) {
+  const box = $('#chat-chips');
+  if (box.childElementCount) return;
+  box.innerHTML = lines.map((t, i) => `<button type="button" class="chip" data-chat="${i}">${escapeHTML(t)}</button>`).join('');
 }
 
 // ---------- table ----------
@@ -172,10 +254,24 @@ export function setMode(mode) {
   }
 }
 
-/** Ask how this match is won. Resolves with 'books' | 'empty', or null if cancelled. */
-export function chooseMode(lastMode) {
+/**
+ * Ask how this match is won. Resolves with 'books' | 'empty', or null if cancelled.
+ * `tally` (optional) shows the lobby votes on each option.
+ */
+export function chooseMode(lastMode, tally = null) {
   const dlg = $('#dlg-mode');
-  for (const b of dlg.querySelectorAll('.mode-option')) b.classList.toggle('last', b.dataset.mode === lastMode);
+  for (const b of dlg.querySelectorAll('.mode-option')) {
+    b.classList.toggle('last', b.dataset.mode === lastMode);
+    const voters = tally?.[b.dataset.mode] ?? [];
+    const pill = b.querySelector('.vote-pill');
+    pill.textContent = voters.length
+      ? `${voters.length} vote${voters.length > 1 ? 's' : ''}: ${voters.map((p) => p.name).join(', ')}`
+      : '';
+    pill.hidden = !voters.length;
+  }
+  if (tally && tally.books.length !== tally.empty.length) {
+    lastMode = tally.books.length > tally.empty.length ? 'books' : 'empty'; // focus the favourite
+  }
   return new Promise((resolve) => {
     let picked = null;
     const onClick = (e) => {
@@ -212,14 +308,14 @@ export function handCardEl(card) {
 
 /**
  * @param d display state
- * @param o { selectedRank, busy, pending, spawn: { [card]: { from: rect, delay } }, newBook: rank, newBookFor: id }
+ * @param o { selectedRank, giveSel: Set of cards picked to give, busy, pending, spawn: { [card]: { from: rect, delay } }, newBook: rank, newBookFor: id }
  */
 export function renderTable(d, o = {}) {
   const myTurn = d.status === 'playing' && d.turnId === d.you;
   renderSeats(d, o, myTurn);
   renderPond(d);
   renderMe(d, o, myTurn);
-  renderHand(d.hand, o, myTurn);
+  renderHand(d, o, myTurn);
   renderStatus(d, o, myTurn);
   renderActions(d, o, myTurn);
 
@@ -258,7 +354,8 @@ function renderSeats(d, o, myTurn) {
     el.classList.toggle('turn', d.status === 'playing' && d.turnId === p.id);
     el.classList.toggle('offline', !p.connected);
     el.classList.toggle('empty', p.handSize === 0);
-    el.classList.toggle('targetable', myTurn && !!o.selectedRank && !o.busy && !o.pending && p.handSize > 0);
+    el.classList.toggle('targetable', myTurn && !d.pending && !!o.selectedRank && !o.busy && !o.pending && p.handSize > 0);
+    el.classList.toggle('asked', d.status === 'playing' && d.pending?.to === p.id);
     el.setAttribute('aria-label', `${p.name}${p.bot ? ' (computer)' : ''}, ${p.handSize} cards, ${p.books.length} books`);
 
     const fan = el.querySelector('.mini-fan');
@@ -314,6 +411,7 @@ function renderMe(d, o, myTurn) {
     badge.querySelector('.me-name').textContent = me.name;
   }
   badge.classList.toggle('turn', myTurn);
+  badge.classList.toggle('asked', isAnswering(d));
 
   const box = $('#my-books');
   const books = me?.books ?? [];
@@ -331,7 +429,12 @@ function renderMe(d, o, myTurn) {
   }
 }
 
-function renderHand(hand, o, myTurn) {
+/** Is someone asking me for cards right now? */
+export const isAnswering = (d) => d?.status === 'playing' && d.pending?.to === d.you;
+
+function renderHand(d, o, myTurn) {
+  const hand = d.hand;
+  const answering = isAnswering(d);
   const box = $('#hand');
   const sorted = sortHand([...hand]);
   const present = new Set(sorted);
@@ -381,14 +484,14 @@ function renderHand(hand, o, myTurn) {
 
   // Order DOM so later cards sit on top.
   sorted.forEach((id) => box.append(handEls.get(id)));
-  box.classList.toggle('mine', myTurn && !o.busy && !o.pending);
-  box.classList.toggle('choosing', !!o.selectedRank);
-  layoutHand(sorted, o.selectedRank);
+  box.classList.toggle('mine', ((myTurn && !d.pending) || answering) && !o.busy && !o.pending);
+  box.classList.toggle('choosing', !!o.selectedRank || answering);
+  layoutHand(sorted, o.selectedRank, o.giveSel);
 }
 
 const HAND_TOP = 26;
 
-export function layoutHand(sorted = [...handEls.keys()], selectedRank = null) {
+export function layoutHand(sorted = [...handEls.keys()], selectedRank = null, picked = null) {
   const box = $('#hand');
   const n = sorted.length;
   if (!n) return;
@@ -402,7 +505,7 @@ export function layoutHand(sorted = [...handEls.keys()], selectedRank = null) {
   sorted.forEach((id, i) => {
     const el = handEls.get(id);
     const t = n > 1 ? (i - mid) / mid : 0;
-    const selected = selectedRank && rankOf(id) === selectedRank;
+    const selected = (selectedRank && rankOf(id) === selectedRank) || !!picked?.has(id);
     const x = (i - mid) * spacing;
     const y = t * t * arc - (selected ? cw * 0.34 : 0);
     const r = t * maxRot;
@@ -415,14 +518,27 @@ export function layoutHand(sorted = [...handEls.keys()], selectedRank = null) {
 function renderStatus(d, o, myTurn) {
   const st = $('#status');
   let text = '';
+  const pend = d.status === 'playing' ? d.pending : null;
+  const nameOf = (id) => d.players.find((x) => x.id === id);
   if (d.status === 'finished') text = 'Game over';
-  else if (myTurn) {
+  else if (pend) {
+    const asker = nameOf(pend.from);
+    const target = nameOf(pend.to);
+    if (pend.to === d.you) {
+      const n = o.giveSel?.size ?? 0;
+      text = o.pending ? 'Answering…' : n ? `Giving ${n}… tap Give when ready` : `${asker?.name ?? 'Someone'} wants your ${rankPlural(pend.rank)}!`;
+    } else if (pend.from === d.you) {
+      text = target?.connected === false ? `Waiting for ${target.name} (offline)…` : `Waiting for ${target?.name ?? 'them'} to answer…`;
+    } else {
+      text = `${target?.name ?? 'Someone'} is checking for ${rankPlural(pend.rank)}…`;
+    }
+  } else if (myTurn) {
     text = o.pending ? 'Asking…' : o.selectedRank ? `Who has ${rankPlural(o.selectedRank)}? Tap a player` : 'Your turn! Pick a card';
   } else if (d.turnId) {
     const p = d.players.find((x) => x.id === d.turnId);
     text = p ? (p.connected ? `${p.name} is thinking…` : `Waiting for ${p.name} (offline)`) : '';
   }
-  st.classList.toggle('mine', myTurn && !o.busy);
+  st.classList.toggle('mine', ((myTurn && !pend) || isAnswering(d)) && !o.busy);
   st.style.visibility = text ? 'visible' : 'hidden';
   if (text !== lastStatus) {
     lastStatus = text;
@@ -435,7 +551,9 @@ function renderStatus(d, o, myTurn) {
 
 function renderActions(d, o, myTurn) {
   const box = $('#actions');
-  const show = myTurn && !!o.selectedRank && !o.busy && !o.pending;
+  if (isAnswering(d) && !o.busy && !o.pending) return renderAnswer(box, d.pending.rank, o.giveSel?.size ?? 0);
+  box.classList.remove('answer');
+  const show = myTurn && !d.pending && !!o.selectedRank && !o.busy && !o.pending;
   const targets = d.players.filter((p) => p.id !== d.you && p.handSize > 0);
   const key = show ? `${o.selectedRank}|${targets.map((t) => t.id).join(',')}` : '';
   if (box.dataset.key !== key) {
@@ -449,6 +567,22 @@ function renderActions(d, o, myTurn) {
     });
   }
   box.classList.toggle('show', show);
+}
+
+/** Someone asked me: "Give" (the cards I picked) or "Go Fish!". */
+function renderAnswer(box, rank, n) {
+  const key = `answer|${rank}`;
+  if (box.dataset.key !== key) {
+    box.dataset.key = key;
+    box.innerHTML = `<button type="button" class="ask-btn give-btn" style="--i:0"></button>
+      <button type="button" class="ask-btn fish-btn" style="--i:1"><svg aria-hidden="true"><use href="#fish"/></svg>Go Fish!</button>`;
+  }
+  const give = box.querySelector('.give-btn');
+  const label = n ? `Give ${n === 1 ? aRank(rank) : `${n} ${rankPlural(rank)}`}` : `Tap your ${rankPlural(rank)} to give`;
+  if (give.textContent !== label) give.textContent = label;
+  give.classList.toggle('waiting', n === 0);
+  give.setAttribute('aria-disabled', String(n === 0));
+  box.classList.add('show', 'answer');
 }
 
 function escapeHTML(s) {
@@ -475,6 +609,7 @@ export function renderLog(log) {
   $('#log-list').innerHTML = log.map((l) => `<li>${escapeHTML(l)}</li>`).reverse().join('');
 }
 
+/** Shows the results; returns true if I'm among the winners. */
 export function showResults(d) {
   const rows = d.standings ?? [];
   const empty = d.mode === 'empty';
@@ -503,6 +638,7 @@ export function showResults(d) {
   $('#results-hint').textContent = isCreator ? '' : `Waiting for ${creator?.name ?? 'the host'} to start a rematch…`;
   $('#results').hidden = false;
   fx.confetti(iWon ? 180 : 90);
+  return iWon;
 }
 
 export function hideResults() {

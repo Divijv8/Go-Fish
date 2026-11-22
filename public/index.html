@@ -76,6 +76,26 @@
           <label><input type="radio" name="level" value="smart"><span>Smart</span></label>
         </fieldset>
       </div>
+      <section class="lobby-section" aria-labelledby="vote-title">
+        <p id="vote-title" class="eyebrow section-title">How should we win? Vote!</p>
+        <div id="vote-row" class="vote-row">
+          <button type="button" class="vote-btn" data-mode="books" aria-pressed="false">
+            <span class="vote-head"><span class="vote-name">Most books</span><b class="vote-count">0</b></span>
+            <small>Most sets of four wins</small>
+            <span class="vote-voters"></span>
+          </button>
+          <button type="button" class="vote-btn" data-mode="empty" aria-pressed="false">
+            <span class="vote-head"><span class="vote-name">First out</span><b class="vote-count">0</b></span>
+            <small>First to empty their hand wins</small>
+            <span class="vote-voters"></span>
+          </button>
+        </div>
+      </section>
+      <section class="lobby-section" aria-labelledby="chat-title">
+        <p id="chat-title" class="eyebrow section-title">Quick chat</p>
+        <ol id="chat-list" class="chat-list" aria-live="polite"></ol>
+        <div id="chat-chips" class="chat-chips" role="group" aria-label="Send a message"></div>
+      </section>
       <p id="lobby-hint" class="hint"></p>
       <button id="btn-start" type="button" class="btn primary">Start game</button>
       <button id="btn-leave-lobby" type="button" class="btn ghost small">Leave room</button>
@@ -114,9 +134,17 @@
     </div>
 
     <div class="me-row">
-      <div id="me-badge" class="me-badge">
-        <span class="avatar"><span class="initial"></span></span>
-        <span class="me-name"></span>
+      <div class="me-left">
+        <div id="me-badge" class="me-badge">
+          <span class="avatar"><span class="initial"></span></span>
+          <span class="me-name"></span>
+        </div>
+        <div class="react-ui">
+          <button id="btn-react" class="react-btn" type="button" aria-label="Send a reaction" aria-expanded="false" aria-controls="react-tray">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8.2 14.2c1 1.5 2.3 2.3 3.8 2.3s2.8-.8 3.8-2.3"/></g><circle cx="9" cy="10" r="1.25" fill="currentColor"/><circle cx="15" cy="10" r="1.25" fill="currentColor"/></svg>
+          </button>
+          <div id="react-tray" class="react-tray" role="menu" aria-label="Reactions" hidden></div>
+        </div>
       </div>
       <div id="my-books" class="my-books" aria-label="Your books"></div>
     </div>
@@ -147,6 +175,7 @@
         <span class="mode-text">
           <b>Most books</b>
           <small>Play until all 13 sets of four are made. Whoever collected the most sets wins.</small>
+          <span class="vote-pill"></span>
         </span>
         <span class="last-pick">last time</span>
       </button>
@@ -155,6 +184,7 @@
         <span class="mode-text">
           <b>First out</b>
           <small>The first player to run out of cards wins on the spot.</small>
+          <span class="vote-pill"></span>
         </span>
         <span class="last-pick">last time</span>
       </button>
@@ -171,6 +201,7 @@
       <label><input type="radio" name="speed" value="fast"><span>Fast</span></label>
       <label><input type="radio" name="speed" value="off"><span>Off</span></label>
     </fieldset>
+    <label class="switch"><input type="checkbox" id="opt-sound"><span>Sounds</span></label>
     <label class="switch"><input type="checkbox" id="opt-vibrate"><span>Vibration</span></label>
     <div class="dlg-actions">
       <button id="btn-leave-game" type="button" class="btn ghost danger">Leave game</button>
@@ -186,6 +217,7 @@
   </dialog>
 
   <div id="fx" aria-hidden="true"></div>
+  <div id="fx-react" aria-hidden="true"></div>
   <div id="toast" role="status"></div>
   <div id="conn" class="conn-pill" hidden>Reconnecting…</div>
 

@@ -18,9 +18,13 @@ It runs entirely on Cloudflare's **free plan**, so it costs nothing to host.
 - **Two ways to win, picked before each match:**
   - **Most books:** play until all 13 sets of four are made; most sets wins.
   - **First out:** the first player to run out of cards wins on the spot.
+- **You hand over your own cards.** When someone asks you, tap each matching card and press **Give**, or press **Go Fish!** No fibbing: the game knows. *"Don't be smart, ik you have it. Give it to them! 😏"*
+- **Decide together in the lobby.** Vote on how to win (the host sees the votes when starting) and send quick-chat lines like *"I think First out is better 🏃"*, with no need to switch to another app.
+- **Emoji reactions.** Tap the smiley next to your name and your emoji pops up in a thought cloud over your head, for everyone at the table.
+- **Sound effects** for card taps, dealing, Go Fish splashes, completed books and winning, all generated in the browser (no audio files).
 - **Animations for every move:** dealing, cards flying between players, "Go Fish!" splashes, glowing sets of four, confetti. Tap during an animation to skip ahead.
 - **Built for phones:** drop out, lock your screen or refresh, and you rejoin the same seat automatically.
-- **Accessible:** respects "reduce motion", with animation speed (normal / fast / off) and vibration settings.
+- **Accessible:** respects "reduce motion", with animation speed (normal / fast / off), sound and vibration settings.
 
 ## How to play
 
@@ -28,8 +32,9 @@ It runs entirely on Cloudflare's **free plan**, so it costs nothing to host.
 2. Share the room code or invite link. Anyone who opens it can join.
 3. The host taps **Start game** and chooses how to win.
 4. On your turn, tap a card to pick its rank, then tap a player to ask them for it.
-   - If they have any, they hand them all over and you go again.
-   - If not: **Go Fish!** You draw from the pond. Draw the rank you asked for and you go again.
+   - The player you asked picks out every card of that rank and hands them over, and you go again.
+   - If they have none, they say **Go Fish!** and you draw from the pond. Draw the rank you asked for and you go again.
+   - Players who are offline are answered for automatically after a few seconds, so the game never gets stuck.
 5. Four of a kind makes a **book**.
 
 ## How it works
@@ -43,6 +48,7 @@ Phones / laptops ── WebSocket ──>  Cloudflare Worker  ──>  Durable O
 - **The server is the referee.** Each room is a [Durable Object](https://developers.cloudflare.com/durable-objects/) that holds the game state and validates every move. Each player is only ever sent their own hand.
 - **Rooms sleep between moves** (WebSocket Hibernation API), and keep-alive pings are answered without waking them. That's what keeps it inside the free tier.
 - **State is saved after every move**, so a room survives hibernation and players can reconnect. Idle rooms delete themselves after 6 hours.
+- **Reactions are relayed, never stored:** they don't touch the saved game, so they cost almost nothing.
 - **Smooth animations:** the server sends each player a list of what just happened (`deal`, `ask`, `transfer`, `gofish`, `draw`, `book`, …) and the browser plays those events in order. Animations only move and fade elements (`transform`/`opacity`), so they run smoothly on phones.
 - **No framework, no build step:** plain JavaScript modules, HTML and CSS. The cards are drawn with CSS and inline SVG, with no image files.
 
@@ -66,6 +72,7 @@ On the free plan, hitting a limit just pauses the game until the daily reset. Yo
 │       ├── ui.js        # rendering (seats, pond, hand fan, lobby, results)
 │       ├── fx.js        # animation toolkit (card flights, bubbles, confetti…)
 │       ├── cards.js     # card faces and backs
+│       ├── sound.js     # synthesized sound effects (WebAudio)
 │       └── net.js       # WebSocket with auto-reconnect
 ├── src/
 │   ├── worker.js        # routes: create room, connect to room

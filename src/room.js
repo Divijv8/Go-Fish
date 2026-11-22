@@ -1,13 +1,35 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  createGame, ask, skipTurn, redactEvent, currentPlayer, MIN_PLAYERS, MAX_PLAYERS, MODES,
+  createGame, ask, answer, autoAnswer, skipTurn, redactEvent, currentPlayer,
+  MIN_PLAYERS, MAX_PLAYERS, MODES,
 } from './game.js';
 import {
   BOT_LEVELS, BOT_NAMES, newMemory, observe, chooseBotMove, animationMs,
 } from './bot.js';
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 5;
 const BOT_THINK_MS = [900, 2100]; // extra random "thinking" time after animations finish
+const BOT_ANSWER_MS = [700, 1500]; // a bot "checking its hand" before answering
+const AWAY_ANSWER_MS = 6000; // an offline player is answered for after this long
+const SLOW_ANSWER_MS = 90_000; // ...and a player who is here but idle, after this long
+const REACT_GAP_MS = 600;
+// Reactions are only relayed, never saved. Keep in sync with public/js/main.js.
+// Quick-chat lines for the lobby, sent by index. Keep in sync with public/js/main.js.
+export const QUICK_CHAT = [
+  'Hi! 👋',
+  'I think First out is better 🏃',
+  'Most books, please! 📚',
+  'Either is fine with me 🤷',
+  'Ready when you are!',
+  'One sec, almost there ⏳',
+  'Add a computer player? 🤖',
+  "Let's goooo! 🔥",
+  "You're going down 😏",
+  'Good luck 💛',
+];
+const CHAT_KEEP = 15;
+const CHAT_GAP_MS = 900;
+export const REACTIONS = ['😂', '😍', '😮', '😭', '😡', '🤔', '👏', '😏', '🐟', '💛', '🔥', '🙈'];
 const IDLE_MS = 6 * 60 * 60 * 1000; // delete rooms after 6 hours without activity
 const NAME_MAX = 16;
 
@@ -82,6 +104,10 @@ export class GameRoom extends DurableObject {
     switch (msg.t) {
       case 'start': return this.onStart(ws, playerId, msg);
       case 'ask': return this.onAsk(ws, playerId, msg);
+      case 'answer': return this.onAnswer(ws, playerId, msg);
+      case 'react': return this.onReact(ws, playerId, msg);
+      case 'vote': return this.onVote(ws, playerId, msg);
+      case 'chat': return this.onChat(ws, playerId, msg);
       case 'skip': return this.onSkip(ws, playerId);
       case 'rematch': return this.onRematch(ws, playerId, msg);
       case 'leave': return this.onLeave(ws, playerId);
@@ -105,8 +131,9 @@ export class GameRoom extends DurableObject {
     if (!this.room) return;
     if (this.room.botDueAt && Date.now() >= this.room.botDueAt - 25) {
       this.room.botDueAt = null;
-      await this.botMove();
-      return; // botMove commits, which sets the next alarm
+      this.room.dueKind = null;
+      await this.autoAct();
+      return; // autoAct commits, which sets the next alarm
     }
     const idleFor = Date.now() - this.room.lastActivity;
     if (idleFor < IDLE_MS) {
@@ -169,6 +196,54 @@ export class GameRoom extends DurableObject {
     return this.commit(res.events);
   }
 
+  async onAnswer(ws, playerId, msg) {
+    const r = this.room;
+    if (r.status !== 'playing') return this.error(ws, 'NOT_PLAYING', 'The game is not in progress.');
+    const cards = Array.isArray(msg.cards) ? msg.cards.slice(0, 4).map(String) : null;
+    const res = answer(r.game, playerId, cards);
+    if (res.error) return this.error(ws, res.code ?? 'BAD_MOVE', res.error);
+    return this.commit(res.events);
+  }
+
+  /** Emoji reactions: relayed to everyone right away, never stored. */
+  onReact(ws, playerId, msg) {
+    if (!REACTIONS.includes(msg.emoji)) return;
+    const att = ws.deserializeAttachment() ?? {};
+    const now = Date.now();
+    if (now - (att.lastReact ?? 0) < REACT_GAP_MS) return;
+    ws.serializeAttachment({ ...att, lastReact: now });
+    for (const other of this.ctx.getWebSockets()) {
+      if (other.deserializeAttachment()?.playerId) this.send(other, { t: 'react', from: playerId, emoji: msg.emoji });
+    }
+  }
+
+  /** Lobby vote on how to win. The host still makes the final pick. `mode: null` takes a vote back. */
+  async onVote(ws, playerId, msg) {
+    const r = this.room;
+    if (r.status !== 'lobby') return;
+    if (msg.mode !== null && !MODES.includes(msg.mode)) return this.error(ws, 'BAD_MODE', 'Unknown way to win.');
+    r.votes ??= {};
+    if (msg.mode) r.votes[playerId] = msg.mode;
+    else delete r.votes[playerId];
+    return this.commit([]);
+  }
+
+  /** Quick chat: one of the preset lines, kept briefly so people who reconnect still see it. */
+  async onChat(ws, playerId, msg) {
+    const r = this.room;
+    const text = QUICK_CHAT[msg.i];
+    if (r.status !== 'lobby' || typeof msg.i !== 'number' || !text) return;
+    const att = ws.deserializeAttachment() ?? {};
+    const now = Date.now();
+    if (now - (att.lastChat ?? 0) < CHAT_GAP_MS) return;
+    ws.serializeAttachment({ ...att, lastChat: now });
+    const player = r.players.find((p) => p.id === playerId);
+    r.chat ??= [];
+    r.chat.push({ id: crypto.randomUUID().slice(0, 8), from: playerId, name: player?.name ?? '?', text, at: now });
+    if (r.chat.length > CHAT_KEEP) r.chat.splice(0, r.chat.length - CHAT_KEEP);
+    return this.commit([]);
+  }
+
   async onSkip(ws, playerId) {
     const r = this.room;
     if (r.status !== 'playing') return;
@@ -221,11 +296,23 @@ export class GameRoom extends DurableObject {
     return this.commit([]);
   }
 
-  async botMove() {
+  /** Timed moves: a bot answering or asking, or answering for a player who is away. */
+  async autoAct() {
     const r = this.room;
-    if (r.status !== 'playing') return;
-    const current = currentPlayer(r.game);
-    if (!r.players.find((p) => p.id === current.id)?.bot) return;
+    if (r.status !== 'playing') return this.commit([]);
+    const g = r.game;
+    if (g.pending) {
+      const target = r.players.find((p) => p.id === g.pending.to);
+      const note = target && !target.bot ? `${target.name} didn't answer, so their hand was checked for them.` : undefined;
+      const res = autoAnswer(g, note);
+      if (res.error) {
+        console.error('auto answer rejected', res.error);
+        return this.commit(skipTurn(g).events);
+      }
+      return this.commit(res.events);
+    }
+    const current = currentPlayer(g);
+    if (!r.players.find((p) => p.id === current.id)?.bot) return this.commit([]);
     const move = chooseBotMove(r.game, current.id, r.botMemory, r.botLevel);
     const res = ask(r.game, current.id, move.targetId, move.rank);
     if (res.error) {
@@ -272,6 +359,7 @@ export class GameRoom extends DurableObject {
     if (stillHere) return;
     if (r.status === 'lobby') {
       r.players = r.players.filter((p) => p.id !== playerId);
+      if (r.votes) delete r.votes[playerId];
       if (!r.players.some((p) => !p.bot)) r.players = []; // bots don't stay in an empty room
       if (r.creatorId === playerId) r.creatorId = r.players.find((p) => !p.bot)?.id ?? null;
     } else {
@@ -301,21 +389,39 @@ export class GameRoom extends DurableObject {
   }
 
   /**
-   * If a bot is up next, schedule its move for after the clients finish animating.
-   * Bots pause while no human is connected, so an abandoned room goes quiet.
+   * Schedule the next timed move (see autoAct) for after the clients finish animating:
+   * a bot's turn, a bot answering, or answering for an asked player who is away or idle.
+   * Everything pauses while no human is connected, so an abandoned room goes quiet.
    */
   scheduleBot(events) {
     const r = this.room;
-    const current = r.status === 'playing' ? currentPlayer(r.game) : null;
-    const isBot = current && r.players.find((p) => p.id === current.id)?.bot;
+    const g = r.status === 'playing' ? r.game : null;
     const humansHere = r.players.some((p) => !p.bot && p.connected);
-    if (!isBot || !humansHere) {
+    let kind = null;
+    if (g && humansHere) {
+      if (g.pending) {
+        const t = r.players.find((p) => p.id === g.pending.to);
+        kind = t?.bot ? 'botAnswer' : t?.connected ? 'slowAnswer' : 'awayAnswer';
+      } else if (r.players.find((p) => p.id === currentPlayer(g).id)?.bot) {
+        kind = 'botTurn';
+      }
+    }
+    if (!kind) {
       r.botDueAt = null;
+      r.dueKind = null;
       return;
     }
-    if (events.length === 0 && r.botDueAt) return; // e.g. someone reconnected; keep the plan
-    const [lo, hi] = BOT_THINK_MS;
-    r.botDueAt = Date.now() + animationMs(events) + lo + Math.random() * (hi - lo);
+    // Nothing happened (e.g. someone reconnected) and the plan still fits: keep it.
+    if (events.length === 0 && r.botDueAt && r.dueKind === kind) return;
+    const between = ([lo, hi]) => lo + Math.random() * (hi - lo);
+    const wait = {
+      botTurn: () => between(BOT_THINK_MS),
+      botAnswer: () => between(BOT_ANSWER_MS),
+      awayAnswer: () => AWAY_ANSWER_MS,
+      slowAnswer: () => SLOW_ANSWER_MS,
+    }[kind]();
+    r.botDueAt = Date.now() + animationMs(events) + wait;
+    r.dueKind = kind;
   }
 
   nextAlarmAt() {
@@ -334,6 +440,8 @@ export class GameRoom extends DurableObject {
       creatorId: r.creatorId,
       botLevel: r.botLevel ?? 'smart',
       mode: g?.mode ?? r.mode ?? 'books',
+      votes: r.votes ?? {},
+      chat: r.status === 'lobby' ? r.chat ?? [] : [],
       you: playerId,
       players: r.players.map((p) => ({
         id: p.id,
@@ -346,6 +454,7 @@ export class GameRoom extends DurableObject {
       hand: gp(playerId)?.hand ?? [],
       deckCount: g?.deck.length ?? 0,
       turnId: g?.status === 'playing' ? currentPlayer(g).id : null,
+      pending: g?.status === 'playing' ? g.pending ?? null : null,
       log: g?.log.slice(-30) ?? [],
       standings: g?.standings ?? null,
       events: events.map((e) => redactEvent(e, playerId)),
