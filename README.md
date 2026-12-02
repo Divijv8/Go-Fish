@@ -4,6 +4,19 @@ A cozy, animated online Go Fish card game for a few friends. Play from any phone
 
 It runs entirely on Cloudflare's **free plan**, so it costs nothing to host.
 
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/gifs/start-a-game.gif" alt="Starting a game against the computer: lobby, voting, quick chat and the deal" width="240"></td>
+    <td align="center"><img src="docs/gifs/your-turn.gif" alt="Your turn: picking a card, asking a player, cards flying over and a Go Fish splash" width="240"></td>
+    <td align="center"><img src="docs/gifs/answering.gif" alt="A bot asks for your sevens and you hand them over" width="240"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Start a game</b><br>lobby, vote, deal</sub></td>
+    <td align="center"><sub><b>Your turn</b><br>ask, catch, Go Fish!</sub></td>
+    <td align="center"><sub><b>Got any 7s?</b><br>hand over your cards</sub></td>
+  </tr>
+</table>
+
 <p align="center">
   <img src="docs/screenshots/home.png" alt="Home screen" width="200">
   <img src="docs/screenshots/table.png" alt="Game table" width="200">
